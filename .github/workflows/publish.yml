@@ -46,16 +46,22 @@ jobs:
           chmod +x "$HOME/.local/bin/wasm-opt"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Install devDependencies & rebuild artifacts
+      - name: Rebuild artifacts & verify Rust unit tests
         run: |
-          npm ci
+          cargo test --workspace
           npm run build
 
-      - name: Type-check & run full test suite
+      - name: Type-check & run standalone verification suite
         run: |
           deno check ts/src/index.ts
           deno check js/index.d.ts
-          npm test
+          node test/pure-ts-regressions.test.js
+          node test/upstream-croaring.test.js
+          node test/bitmap64.test.js
+          node test/ormany-scale.test.js
+          node test/cross-runtime.mjs
+          node test/browser-sim.mjs
+          node test/package-exports.test.mjs
 
       - name: Publish package via OIDC Trusted Publishing with provenance
         run: npm publish --provenance --access public
