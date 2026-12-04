@@ -1,0 +1,122 @@
+{
+  "name": "roaring-js",
+  "version": "0.1.0",
+  "description": "Fast, zero-dependency Roaring Bitmap library for JavaScript & TypeScript (32-bit and 64-bit) — Pure TS default with optional Rust/Wasm SIMD128 engine, drop-in compatible with native roaring@2.7.0",
+  "license": "MIT",
+  "author": "Josh Mandel",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jmandel/roaring-js.git"
+  },
+  "homepage": "https://github.com/jmandel/roaring-js#readme",
+  "bugs": {
+    "url": "https://github.com/jmandel/roaring-js/issues"
+  },
+  "keywords": [
+    "roaring",
+    "roaring-bitmap",
+    "roaring-bitmap-32",
+    "roaring-bitmap-64",
+    "bitmap",
+    "bitset",
+    "croaring",
+    "typescript",
+    "wasm",
+    "webassembly",
+    "simd",
+    "set",
+    "compression"
+  ],
+  "main": "./ts/dist/index.cjs",
+  "module": "./ts/dist/index.mjs",
+  "browser": "./ts/dist/index.mjs",
+  "types": "./js/index.d.ts",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    ".": {
+      "types": "./js/index.d.ts",
+      "browser": "./ts/dist/index.mjs",
+      "import": "./ts/dist/index.mjs",
+      "require": "./ts/dist/index.cjs"
+    },
+    "./pure": {
+      "types": "./js/index.d.ts",
+      "browser": "./ts/dist/index.mjs",
+      "import": "./ts/dist/index.mjs",
+      "require": "./ts/dist/index.cjs"
+    },
+    "./wasm": {
+      "types": "./js/index.d.ts",
+      "browser": "./js/browser.mjs",
+      "import": "./js/index.mjs",
+      "require": "./js/index.cjs"
+    },
+    "./roaring.wasm": "./dist/roaring.wasm",
+    "./RoaringBitmap32": {
+      "types": "./js/index.d.ts",
+      "import": "./js/RoaringBitmap32.mjs",
+      "require": "./js/RoaringBitmap32.js"
+    },
+    "./RoaringBitmap32Iterator": {
+      "types": "./js/index.d.ts",
+      "import": "./js/RoaringBitmap32Iterator.mjs",
+      "require": "./js/RoaringBitmap32Iterator.js"
+    },
+    "./RoaringBitmap32ReverseIterator": {
+      "types": "./js/index.d.ts",
+      "import": "./js/RoaringBitmap32ReverseIterator.mjs",
+      "require": "./js/RoaringBitmap32ReverseIterator.js"
+    },
+    "./RoaringBitmap64": {
+      "types": "./js/index.d.ts",
+      "import": "./js/RoaringBitmap64.mjs",
+      "require": "./js/RoaringBitmap64.js"
+    },
+    "./RoaringBitmap64Iterator": {
+      "types": "./js/index.d.ts",
+      "import": "./js/RoaringBitmap64Iterator.mjs",
+      "require": "./js/RoaringBitmap64Iterator.js"
+    },
+    "./RoaringBitmap64ReverseIterator": {
+      "types": "./js/index.d.ts",
+      "import": "./js/RoaringBitmap64ReverseIterator.mjs",
+      "require": "./js/RoaringBitmap64ReverseIterator.js"
+    }
+  },
+  "files": [
+    "ts/dist/index.cjs",
+    "ts/dist/index.mjs",
+    "dist/roaring.wasm",
+    "js/",
+    "README.md",
+    "docs/MIGRATION.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "npm run build:ts && npm run build:wasm",
+    "build:ts": "node ts/build.mjs",
+    "build:wasm": "bash scripts/build-wasm.sh",
+    "test": "npm run test:pure && npm run test:wasm && npm run test:upstream && npm run test:64 && npm run test:ormany && npm run test:runtimes && npm run test:exports",
+    "test:pure": "node harness/run.js --candidate ./ts/dist/index.cjs --formats all && node test/pure-ts-regressions.test.js",
+    "test:wasm": "node harness/run.js --candidate ./js/index.cjs --formats all",
+    "test:diff": "npm run test:pure && npm run test:wasm",
+    "test:diff:fuzz": "node harness/run.js --candidate ./ts/dist/index.cjs --formats all --suite fuzz --seeds 60 --steps 200",
+    "test:upstream": "node test/upstream-croaring.test.js",
+    "test:64": "node test/bitmap64.test.js",
+    "test:ormany": "node test/ormany-scale.test.js",
+    "test:runtimes": "node test/cross-runtime.mjs && node test/browser-sim.mjs",
+    "test:exports": "node test/package-exports.test.mjs",
+    "bench:ops": "node bench/ops.js --compare ./ts/dist/index.cjs",
+    "bench:memory": "node bench/memory.js --target ./ts/dist/index.cjs --duration 30",
+    "bench:terminology": "node bench/terminology-basket.js --compare-all --runs 3"
+  },
+  "devDependencies": {
+    "roaring": "2.7.0"
+  }
+}

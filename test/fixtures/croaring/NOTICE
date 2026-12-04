@@ -1,0 +1,30 @@
+Official CRoaring Binary Test Fixtures
+======================================
+
+The binary fixture files (`*.bin`) in this directory were copied verbatim from:
+
+  Repository: https://github.com/RoaringBitmap/CRoaring
+  Tag:        v4.5.0 (commit 2db01d444db8670c4cc0ff3e94812f9df0e62cc1)
+  Path:       tests/testdata/
+  License:    Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0)
+
+Copyright (c) The CRoaring authors (Daniel Lemire et al.).
+Licensed under the Apache License, Version 2.0.
+
+Included fixtures (18 files, ~212 KB total):
+- 32-bit portable valid fixtures:
+  - bitmapwithoutruns.bin (generated from Java RoaringBitmap SerializeToDiskExample)
+  - bitmapwithruns.bin (generated from Java RoaringBitmap SerializeToDiskExample)
+  - addoffsetinput.bin (CRoaring addOffset regression fixture)
+- 32-bit corrupt / crash-prone fuzz fixtures:
+  - crashproneinput1.bin .. crashproneinput7.bin
+- 64-bit portable valid fixtures:
+  - 64mapempty.bin
+  - 64map32bitvals.bin
+  - 64mapspreadvals.bin
+  - 64maphighvals.bin
+- 64-bit corrupt / malformed fixtures:
+  - 64mapemptyinput.bin
+  - 64mapsizetoosmall.bin
+  - 64mapinvalidsize.bin
+  - 64mapkeytoosmall.bin

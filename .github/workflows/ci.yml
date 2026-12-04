@@ -1,0 +1,335 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rust-wasm:
+    name: Rust tests & Wasm build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable + wasm32-unknown-unknown
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Run Rust unit tests
+        run: cargo test --workspace
+
+      - name: Install Binaryen (wasm-opt)
+        run: |
+          BINARYEN_VERSION="version_123"
+          curl -fsSL "https://github.com/WebAssembly/binaryen/releases/download/${BINARYEN_VERSION}/binaryen-${BINARYEN_VERSION}-x86_64-linux.tar.gz" \
+            | tar -xz -C /tmp
+          mkdir -p "$HOME/.local/bin"
+          cp "/tmp/binaryen-${BINARYEN_VERSION}/bin/wasm-opt" "$HOME/.local/bin/wasm-opt"
+          chmod +x "$HOME/.local/bin/wasm-opt"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/wasm-opt" --version
+
+      - name: Build & optimize dist/roaring.wasm
+        run: bash scripts/build-wasm.sh
+
+      - name: Verify Wasm binary size (< 200 KB)
+        run: |
+          SIZE=$(wc -c < dist/roaring.wasm)
+          GZIP_SIZE=$(gzip -9 -c dist/roaring.wasm | wc -c)
+          echo "dist/roaring.wasm: ${SIZE} bytes raw, ${GZIP_SIZE} bytes gzip"
+          if [ "$SIZE" -ge 200000 ]; then
+            echo "::error::dist/roaring.wasm is ${SIZE} bytes (exceeds 200,000-byte limit)"
+            exit 1
+          fi
+
+      - name: Upload dist/roaring.wasm artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: roaring-wasm
+          path: dist/roaring.wasm
+          retention-days: 1
+
+  pure-ts:
+    name: Pure TypeScript typecheck & build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Setup Deno
+        uses: denoland/setup-deno@v2
+
+      - name: Type-check pure TypeScript sources (Deno)
+        run: deno check ts/src/index.ts
+
+      - name: Build pure TypeScript bundles (CJS + ESM)
+        run: node ts/build.mjs
+
+      - name: Verify zero hardcoded paths in ts/dist
+        run: |
+          if grep -rnE '/home/|/Users/|file://' ts/dist/; then
+            echo "::error::Found hardcoded path in ts/dist/"
+            exit 1
+          fi
+
+      - name: Upload ts/dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ts-dist
+          path: |
+            ts/dist/index.cjs
+            ts/dist/index.mjs
+          retention-days: 1
+
+  node-matrix:
+    name: Node ${{ matrix.node-version }}
+    needs: [rust-wasm, pure-ts]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [22, 24, 26]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: roaring-wasm
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ts-dist
+          path: ts/dist
+
+      - name: Setup Node ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Run cross-runtime, 64-bit, orMany scale, browser-sim, and pure-TS regression tests
+        run: |
+          node test/cross-runtime.mjs
+          node test/bitmap64.test.js
+          node test/ormany-scale.test.js
+          node test/browser-sim.mjs
+          node test/pure-ts-regressions.test.js
+          node test/upstream-croaring.test.js
+          node test/package-exports.test.mjs
+
+      - name: Direct TypeScript execution smoke test (Node >= 24)
+        if: matrix.node-version >= 24
+        run: |
+          node --input-type=module -e "import { RoaringBitmap32, RoaringBitmap64 } from './ts/src/index.ts'; const b = new RoaringBitmap32([1,2,3]); if (b.size !== 3) process.exit(1); const b64 = new RoaringBitmap64([0n, 1n << 60n]); if (b64.size !== 2n) process.exit(1); console.log('Node direct TS OK');"
+
+      - name: Install native roaring@2.7.0 (Node 24 differential baseline)
+        if: matrix.node-version == 24
+        run: npm install --no-save roaring@2.7.0
+
+      - name: Run full differential parity harness against native roaring@2.7.0 (Wasm)
+        if: matrix.node-version == 24
+        run: node harness/run.js --candidate ./js/index.cjs --formats all
+
+      - name: Run heavy differential fuzzing against native roaring@2.7.0 (Wasm)
+        if: matrix.node-version == 24
+        run: node harness/run.js --candidate ./js/index.cjs --formats all --suite fuzz --seeds 60 --steps 200
+
+      - name: Run full differential parity harness against native roaring@2.7.0 (Pure TS)
+        if: matrix.node-version == 24
+        run: node harness/run.js --candidate ./ts/dist/index.cjs --formats all
+
+      - name: Run heavy differential fuzzing against native roaring@2.7.0 (Pure TS)
+        if: matrix.node-version == 24
+        run: node harness/run.js --candidate ./ts/dist/index.cjs --formats all --suite fuzz --seeds 60 --steps 200
+
+  bun:
+    name: Bun
+    needs: [rust-wasm, pure-ts]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: roaring-wasm
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ts-dist
+          path: ts/dist
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Run Bun test suites (Wasm + Pure TS)
+        run: |
+          bun test/cross-runtime.mjs
+          bun test/bitmap64.test.js
+          bun test/ormany-scale.test.js
+          bun test/pure-ts-regressions.test.js
+          bun -e "import { RoaringBitmap32, RoaringBitmap64 } from './ts/src/index.ts'; const b = new RoaringBitmap32([1,2,3]); if (b.size !== 3) process.exit(1); const b64 = new RoaringBitmap64([0n, 1n << 60n]); if (b64.size !== 2n) process.exit(1); console.log('Bun direct TS OK');"
+
+  deno:
+    name: Deno
+    needs: [rust-wasm, pure-ts]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: roaring-wasm
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ts-dist
+          path: ts/dist
+
+      - name: Setup Deno
+        uses: denoland/setup-deno@v2
+
+      - name: Type-check TypeScript definitions and run Deno tests (Wasm + Pure TS)
+        run: |
+          deno check js/index.d.ts
+          deno check ts/src/index.ts
+          deno run --allow-read test/cross-runtime.mjs
+          deno eval "import { RoaringBitmap32, RoaringBitmap64 } from './ts/src/index.ts'; const b = new RoaringBitmap32([1,2,3]); if (b.size !== 3) Deno.exit(1); const b64 = new RoaringBitmap64([0n, 1n << 60n]); if (b64.size !== 2n) Deno.exit(1); console.log('Deno direct TS OK');"
+
+  browser:
+    name: Browser (Chromium)
+    needs: rust-wasm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: roaring-wasm
+          path: dist
+
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install Playwright Chromium
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+
+      - name: Smoke-test js/browser.mjs + WebAssembly.instantiateStreaming in headless Chromium
+        run: |
+          node --input-type=module <<'EOF'
+          import http from "node:http";
+          import fs from "node:fs";
+          import path from "node:path";
+          import assert from "node:assert/strict";
+          import { chromium } from "playwright";
+
+          const root = process.cwd();
+          const mimeTypes = {
+            ".html": "text/html; charset=utf-8",
+            ".js": "application/javascript; charset=utf-8",
+            ".mjs": "application/javascript; charset=utf-8",
+            ".wasm": "application/wasm",
+          };
+
+          const server = http.createServer((req, res) => {
+            const urlPath = (req.url || "/").split("?")[0];
+            if (urlPath === "/") {
+              res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+              res.end("<!doctype html><html><body>ok</body></html>");
+              return;
+            }
+            const filePath = path.resolve(root, "." + urlPath);
+            if (!filePath.startsWith(root) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+              res.writeHead(404);
+              res.end("Not found");
+              return;
+            }
+            const ext = path.extname(filePath);
+            res.writeHead(200, { "Content-Type": mimeTypes[ext] || "application/octet-stream" });
+            fs.createReadStream(filePath).pipe(res);
+          });
+
+          await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+          const { port } = server.address();
+          const baseUrl = `http://127.0.0.1:${port}`;
+
+          let browser;
+          try {
+            browser = await chromium.launch({ headless: true });
+            const page = await browser.newPage();
+            page.on("pageerror", (err) => {
+              throw err;
+            });
+
+            await page.goto(baseUrl);
+            const result = await page.evaluate(async () => {
+              const mod = await import("/js/browser.mjs");
+              const wasmUrl = new URL("/dist/roaring.wasm", window.location.href);
+
+              // Verify real streaming instantiation path works with application/wasm
+              await mod.init(wasmUrl);
+
+              const { RoaringBitmap32, RoaringBitmap64 } = mod;
+
+              const a = new RoaringBitmap32([10, 20, 30, 40, 20_000_001]);
+              const b = new RoaringBitmap32([20, 30, 50, 20_000_001]);
+              const inter = RoaringBitmap32.and(a, b);
+              const pageArr = Array.from(inter.rangeUint32Array(1, 2));
+
+              const portable = inter.serialize("portable");
+              const restored = RoaringBitmap32.deserialize(portable, "portable");
+
+              const frozen = inter.serialize("unsafe_frozen_croaring");
+              const view = RoaringBitmap32.unsafeFrozenView(frozen, "unsafe_frozen_croaring");
+
+              const bm64 = new RoaringBitmap64([0n, (1n << 53n) + 1n, 0xffffffffffffffffn]);
+              const bytes64 = bm64.serialize("portable");
+              const restored64 = RoaringBitmap64.deserialize(bytes64, "portable");
+
+              return {
+                initialized: mod.isInitialized(),
+                interArr: inter.toArray(),
+                pageArr,
+                hasString10: a.has("10"),
+                selectHigh: a.select(4),
+                restoredEqual: restored.isEqual(inter),
+                viewHas: view.has(20_000_001),
+                viewFrozen: view.isFrozen,
+                bm64Size: restored64.size.toString(),
+                bm64Max: restored64.maximum().toString(),
+              };
+            });
+
+            assert.equal(result.initialized, true);
+            assert.deepEqual(result.interArr, [20, 30, 20_000_001]);
+            assert.deepEqual(result.pageArr, [30, 20_000_001]);
+            assert.equal(result.hasString10, false);
+            assert.equal(result.selectHigh, 20_000_001);
+            assert.equal(result.restoredEqual, true);
+            assert.equal(result.viewHas, true);
+            assert.equal(result.viewFrozen, true);
+            assert.equal(result.bm64Size, "3");
+            assert.equal(result.bm64Max, "18446744073709551615");
+            console.log("Chromium browser smoke test passed:", result);
+          } finally {
+            if (browser) await browser.close();
+            server.close();
+          }
+          EOF
