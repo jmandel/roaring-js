@@ -66,7 +66,7 @@ import type {
 } from "./bitmap64.ts";
 
 export const CRoaringVersion = "4.5.0";
-export const PackageVersion = "0.1.0";
+export const PackageVersion = "0.1.1";
 
 /**
  * No-op async initializer for drop-in compatibility with Wasm-backed Roaring builds.

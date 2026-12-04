@@ -19068,7 +19068,7 @@ Object.defineProperty(RoaringBitmap64, "DeserializationFormat", {
 
 // ts/src/index.ts
 var CRoaringVersion = "4.5.0";
-var PackageVersion = "0.1.0";
+var PackageVersion = "0.1.1";
 function init() {
   return Promise.resolve();
 }

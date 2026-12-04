@@ -1,6 +1,6 @@
 {
   "name": "roaring-js",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Fast, zero-dependency Roaring Bitmap library for JavaScript & TypeScript (32-bit and 64-bit) — Pure TS default with optional Rust/Wasm SIMD128 engine, drop-in compatible with native roaring@2.7.0",
   "license": "MIT",
   "author": "Josh Mandel",
